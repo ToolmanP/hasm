@@ -14,7 +14,28 @@ use crate::drivers::usb_msc::scsi::ScsiResponse;
 use crate::drivers::usb_msc::scsi::consts::*;
 use crate::drivers::usb_msc::transport::Cbw;
 use crate::block::BlockDevice;
+#[cfg(not(feature = "host-test"))]
 use defmt::*;
+
+#[cfg(feature = "host-test")]
+macro_rules! debug {
+    ($($arg:tt)*) => {};
+}
+
+#[cfg(feature = "host-test")]
+macro_rules! info {
+    ($($arg:tt)*) => {};
+}
+
+#[cfg(feature = "host-test")]
+macro_rules! warn {
+    ($($arg:tt)*) => {};
+}
+
+#[cfg(feature = "host-test")]
+macro_rules! error {
+    ($($arg:tt)*) => {};
+}
 
 pub(crate) async fn request_sense(sink: &mut impl ScsiDataSink) -> ScsiResponse {
     debug!("SCSI REQUEST SENSE");
@@ -164,6 +185,8 @@ pub(crate) async fn read_10<B: BlockDevice>(
         // The final transfer can be shorter than one sector if the host's data
         // transfer length is smaller than the block count implies.
         if let Err(e) = sink.write(&buf[..send_len]).await {
+            #[cfg(feature = "host-test")]
+            let _ = &e;
             warn!("Failed to send READ_10 data: {:?}", e.usb_error);
             return ScsiResponse::fail(total_bytes - (blk * SECTOR_SIZE));
         }

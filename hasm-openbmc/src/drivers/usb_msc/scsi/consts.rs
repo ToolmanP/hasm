@@ -8,7 +8,7 @@
 //! dispatcher. Additional enum variants are kept as references for future command
 //! support and for clearer INQUIRY response construction.
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Status byte placed in the USB MSC Command Status Wrapper.
 pub enum ScsiStatus {
     /// Command completed successfully.

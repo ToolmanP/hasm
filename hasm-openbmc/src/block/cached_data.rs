@@ -17,10 +17,12 @@
 //! `read_blocks` bypasses the cache. Large contiguous transfers already give the
 //! underlying backend enough context to optimize the request.
 
+#[cfg(not(feature = "host-test"))]
 use defmt::info;
 
 use crate::block::BlockDevice;
 
+#[cfg(not(feature = "host-test"))]
 static CACHE_BUF: static_cell::StaticCell<[u8; 24 * 512]> = static_cell::StaticCell::new();
 
 /// Read-through cache wrapper for any `BlockDevice`.
@@ -28,7 +30,10 @@ pub struct CachedData<D: BlockDevice> {
     /// Backend that actually owns the storage or network connection.
     inner: D,
     /// Cached sector data for the current window.
+    #[cfg(not(feature = "host-test"))]
     data: &'static mut [u8; 24 * 512],
+    #[cfg(feature = "host-test")]
+    data: [u8; 24 * 512],
     /// First LBA represented by `data`.
     start_lba: u32,
     /// Whether `data` contains a loaded window.
@@ -40,7 +45,10 @@ impl<D: BlockDevice> CachedData<D> {
     pub fn new(inner: D) -> Self {
         Self {
             inner,
+            #[cfg(not(feature = "host-test"))]
             data: CACHE_BUF.init([0u8; 24 * 512]),
+            #[cfg(feature = "host-test")]
+            data: [0u8; 24 * 512],
             start_lba: 0,
             valid: false
         }
@@ -65,6 +73,7 @@ impl<D: BlockDevice> BlockDevice for CachedData<D> {
         // On a miss, align the new cache window exactly at the requested LBA.
         // This favors forward sequential reads, which are the common case while
         // firmware and bootloaders scan the virtual USB disk.
+        #[cfg(not(feature = "host-test"))]
         info!("Cache miss for LBA {}, loading blocks {}-{}", lba, lba, lba + max_cached_blocks - 1);
         self.start_lba = lba;
         self.inner.read_blocks(lba, &mut self.data[..]).await?;

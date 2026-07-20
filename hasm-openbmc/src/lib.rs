@@ -1,4 +1,4 @@
-#![no_std]
+#![cfg_attr(not(test), no_std)]
 
 //! HASM-OpenBMC firmware library.
 //!
@@ -23,10 +23,14 @@
 //! Raspberry Pi can boot from the virtual disk without being able to corrupt the
 //! backing image on the host.
 
+#[cfg(not(feature = "host-test"))]
 pub mod hal;
 pub mod drivers;
+#[cfg(not(feature = "host-test"))]
 pub mod services;
+#[cfg(not(feature = "host-test"))]
 pub mod config;
+#[cfg(not(feature = "host-test"))]
 pub mod net;
 pub mod block;
 pub mod utils;

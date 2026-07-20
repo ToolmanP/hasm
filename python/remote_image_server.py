@@ -35,7 +35,7 @@ Features:
 
 Usage:
     python python/remote_image_server.py
-    python python/remote_image_server.py --host 169.254.77.1 --port 8000 --img img/raspi_recover.img --preload
+    python python/remote_image_server.py --host 169.254.1.1 --port 8000 --img img/raspi_recover.img --preload
 
 Requires: Python 3.8+ and aiohttp: `pip install aiohttp`
 """
@@ -54,7 +54,7 @@ IMAGE_EXTS = {".img", ".iso", ".raw"}
 def parse_args():
     # Defaults match the firmware constants and README quick-start instructions.
     p = argparse.ArgumentParser()
-    p.add_argument("--host", default="169.254.77.1")
+    p.add_argument("--host", default="169.254.1.1")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--img-dir", default=str(IMAGE_DIR), help="Directory containing boot images")
     p.add_argument("--img", default=None, help="Initial image path or name inside --img-dir")

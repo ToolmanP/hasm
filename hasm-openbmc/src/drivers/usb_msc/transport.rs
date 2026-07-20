@@ -9,6 +9,7 @@
 //! That keeps the code portable across alignment rules and makes the byte layout
 //! explicit for protocol review.
 
+#[cfg(not(feature = "host-test"))]
 use defmt::warn;
 
 use crate::drivers::usb_msc::scsi::{CBW_SIGNATURE, CSW_SIGNATURE};
@@ -63,6 +64,7 @@ impl Cbw {
         };
 
         if signature != CBW_SIGNATURE {
+            #[cfg(not(feature = "host-test"))]
             warn!("Invalid CBW signature: 0x{:08x}", signature);
         }
 

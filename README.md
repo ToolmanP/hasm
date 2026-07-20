@@ -22,8 +22,8 @@ HASM-OpenBMC 是一个运行在 STM32F407ZG 上的简易底板管理控制器，
 
 默认配置适用于主机与 STM32 直连的场景，使用 link-local 地址以减少和常见家庭/办公网络冲突：
 
-- STM32 BMC：`169.254.77.2`
-- 主机镜像服务器：`169.254.77.1`
+- STM32 BMC：`169.254.1.2`
+- 主机镜像服务器：`169.254.1.1`
 - 子网掩码：`255.255.0.0`
 
 ## 接线
@@ -71,7 +71,7 @@ python python/remote_image_server.py --img-dir img --img your_image.img
 
 ## 快速运行
 
-先将主机 IP 配置为 `169.254.77.1/16`，连接以太网、USB OTG 和调试器。
+先将主机 IP 配置为 `169.254.1.1/16`，连接以太网、USB OTG 和调试器。
 > [!TIP]
 > 如需修改地址，调整 [hasm-openbmc/src/consts.rs](hasm-openbmc/src/consts.rs) 中的常量。
 
@@ -98,7 +98,7 @@ python python/uart_console.py
 如果 STM32 或镜像服务器不使用默认地址，可以在启动 shell 时指定：
 
 ```bash
-python python/uart_console.py --stm32-host 169.254.77.2 --img-host 169.254.77.1
+python python/uart_console.py --stm32-host 169.254.1.2 --img-host 169.254.1.1
 ```
 
 在 shell 中可以 health check STM32 和镜像服务器、读取镜像服务器上的镜像列表、按序号切换当前启用镜像，然后选择“Boot selected image”。该操作会让 STM32 继续作为 USB MSC 设备提供服务器当前启用的远程镜像，并通过强制重启让树莓派重新枚举启动盘。镜像服务器可以运行在其它机器上，只要用 `--img-host` 和 `--img-port` 指向它即可。
@@ -120,6 +120,8 @@ python python/uart_console.py --stm32-host 169.254.77.2 --img-host 169.254.77.1
 ```bash
 cargo run --example ethernet
 ```
+
+不同 example 需要的接线、主机 IP、观察项和预期结论不同。完整运行方式见 [测试说明](docs/TESTING.md) 中的“整体功能测试”，其中按 `blinky`、`ethernet`、`uart_console`、`power`、`example_fs`、`tf` 等示例分别说明。
 
 ## 文档
 

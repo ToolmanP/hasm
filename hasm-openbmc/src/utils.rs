@@ -6,7 +6,23 @@
 //! The Redfish system documents are static strings because the management API is
 //! deliberately tiny: only the `PowerState` field varies at runtime.
 
+#[cfg(not(feature = "host-test"))]
 use embassy_net::Ipv4Address;
+
+#[cfg(feature = "host-test")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Ipv4Address([u8; 4]);
+
+#[cfg(feature = "host-test")]
+impl Ipv4Address {
+    pub const fn new(a: u8, b: u8, c: u8, d: u8) -> Self {
+        Self([a, b, c, d])
+    }
+
+    pub const fn octets(&self) -> [u8; 4] {
+        self.0
+    }
+}
 
 /// Format a `u16` as decimal ASCII into `buf`.
 pub fn itoa(mut n: u16, buf: &mut [u8]) -> &[u8] {

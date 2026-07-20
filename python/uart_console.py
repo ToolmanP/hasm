@@ -1,6 +1,6 @@
 """
 UART Console Client
-Connects to the STM32 UART bridge (169.254.77.2:2323), forwards keyboard input,
+Connects to the STM32 UART bridge (169.254.1.2:2323), forwards keyboard input,
 and displays serial output in real time.
 """
 
@@ -34,13 +34,13 @@ if sys.platform == "win32":
     import msvcrt
 
 # Managed board IP.
-HOST = "169.254.77.2"
+HOST = "169.254.1.2"
 # Managed board telnet port.
 PORT = 2323
 # Managed board HTTP service port for power control and status.
 HTTP_PORT = 80
 # Host-side image server defaults. These must match the firmware constants.
-IMG_SERVER_HOST = "169.254.77.1"
+IMG_SERVER_HOST = "169.254.1.1"
 IMG_SERVER_PORT = 8000
 
 
@@ -128,14 +128,12 @@ def _format_size(size: int) -> str:
 def _image_server_request(method: str, path: str, payload=None):
     body = "" if payload is None else json.dumps(payload, separators=(",", ":"))
     body_bytes = body.encode("utf-8")
-    req = (
-        f"{method} {path} HTTP/1.1\r\n"
-        f"Host: {IMG_SERVER_HOST}\r\n"
-        "Connection: close\r\n"
-        "Content-Type: application/json\r\n"
-        f"Content-Length: {len(body_bytes)}\r\n"
-        "\r\n"
-    ).encode("utf-8") + body_bytes
+    req = _build_http_request(
+        method,
+        path,
+        IMG_SERVER_HOST,
+        body_bytes,
+    )
 
     with socket.create_connection((IMG_SERVER_HOST, IMG_SERVER_PORT), timeout=5) as s:
         s.settimeout(3)
@@ -173,6 +171,17 @@ def _image_server_request(method: str, path: str, payload=None):
                 break
             body_bytes += chunk
         return status, body_bytes[:content_len].decode("utf-8", errors="replace")
+
+
+def _build_http_request(method: str, path: str, host: str, body_bytes: bytes = b"") -> bytes:
+    return (
+        f"{method} {path} HTTP/1.1\r\n"
+        f"Host: {host}\r\n"
+        "Connection: close\r\n"
+        "Content-Type: application/json\r\n"
+        f"Content-Length: {len(body_bytes)}\r\n"
+        "\r\n"
+    ).encode("utf-8") + body_bytes
 
 
 def _image_server_json(method: str, path: str, payload=None):
@@ -288,14 +297,7 @@ def select_boot_image():
 def _http_request(method: str, path: str, body: str = "") -> str:
     # Build a minimal HTTP/1.1 request compatible with the firmware's tiny parser.
     payload = body.encode("utf-8")
-    req = (
-        f"{method} {path} HTTP/1.1\r\n"
-        f"Host: {HOST}\r\n"
-        "Connection: close\r\n"
-        "Content-Type: application/json\r\n"
-        f"Content-Length: {len(payload)}\r\n"
-        "\r\n"
-    ).encode("utf-8") + payload
+    req = _build_http_request(method, path, HOST, payload)
 
     with socket.create_connection((HOST, HTTP_PORT), timeout=5) as s:
         s.settimeout(3)

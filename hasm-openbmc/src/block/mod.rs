@@ -14,12 +14,15 @@
 //! Returning `Result<(), ()>` keeps call sites compact in `no_std` firmware.
 //! Detailed diagnostics are still emitted through `defmt` at the failure point.
 
+#[cfg(not(feature = "host-test"))]
 use defmt::error;
 
 use crate::drivers::usb_msc::scsi::SECTOR_SIZE;
 
 pub mod example_fs;
+#[cfg(not(feature = "host-test"))]
 pub mod tf;
+#[cfg(not(feature = "host-test"))]
 pub mod remote;
 pub mod cached_data;
 
@@ -48,6 +51,7 @@ pub trait BlockDevice {
     /// reproducible across test runs. A TF-card backend can override it when the
     /// firmware is used as a real removable disk rather than a boot image proxy.
     async fn write_block(&mut self, _lba: u32, _buf: &[u8]) -> Result<(), ()> {
+        #[cfg(not(feature = "host-test"))]
         error!("Write operation not supported on this block device");
         Err(())
     }

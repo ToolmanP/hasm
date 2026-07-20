@@ -43,6 +43,17 @@ impl ScsiResponse {
 }
 
 /// Decode the SCSI opcode in `cbw` and run the matching handler.
+///
+/// Parameters:
+/// - `block_device`: storage backend used by data commands such as `READ(10)`.
+///   Inquiry/capacity/sense commands do not read from it.
+/// - `sink`: transport sink for command data sent back to the USB host. In
+///   production this is the USB bulk IN endpoint; tests can provide a mock sink.
+/// - `cbw`: USB MSC Command Block Wrapper. The dispatcher reads `cbw.cmd[0]` as
+///   the SCSI opcode and uses `cbw.dtl` as the host's expected transfer length.
+///
+/// Returns a compact status/residue pair that the command loop serializes into
+/// a CSW. Unsupported commands currently return failure with zero residue.
 pub async fn handle_scsi_cmd(
     block_device: &mut impl BlockDevice,
     sink: &mut impl ScsiDataSink,

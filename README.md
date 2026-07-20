@@ -26,6 +26,20 @@ HASM-OpenBMC 是一个运行在 STM32F407ZG 上的简易底板管理控制器，
 - 主机镜像服务器：`169.254.1.1`
 - 子网掩码：`255.255.0.0`
 
+## 软件环境
+
+固件通过 `probe-rs` 下载并运行到 STM32。首次上板前需要安装 probe-rs 工具：
+
+```bash
+cargo install probe-rs-tools --locked
+```
+
+安装后确认命令可用：
+
+```bash
+probe-rs --version
+```
+
 ## 接线
 
 | STM32 引脚 | 连接到树莓派 | 用途 |

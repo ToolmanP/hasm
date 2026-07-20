@@ -44,11 +44,25 @@ impl RemoteBlockDevice {
 }
 
 impl BlockDevice for RemoteBlockDevice {
+    /// Read one sector from the host image server.
+    ///
+    /// `lba` is translated to an HTTP byte range by `read_blocks`. `buf` should
+    /// be one sector long on the USB MSC path.
     async fn read_block(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), ()> {
         self.read_blocks(lba, buf).await?;
         Ok(())
     }
 
+    /// Fetch a contiguous sector range through HTTP `Range`.
+    ///
+    /// Parameters:
+    /// - `lba`: first 512-byte sector to fetch from the remote image.
+    /// - `buf`: destination byte range. Its length determines the inclusive
+    ///   HTTP range `lba * 512 .. lba * 512 + buf.len() - 1`.
+    ///
+    /// Returns `Ok(())` only after `buf` is fully filled with response-body
+    /// bytes. A connection failure, oversized header, premature close, or read
+    /// error is reported as `Err(())`.
     async fn read_blocks(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), ()> {
         let total_bytes = buf.len();
         if total_bytes == 0 {

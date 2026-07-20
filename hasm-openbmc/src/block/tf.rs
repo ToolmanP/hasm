@@ -52,11 +52,21 @@ impl TfBlockDevice {
 }
 
 impl BlockDevice for TfBlockDevice {
+	/// Read one 512-byte sector from the physical TF card.
+	///
+	/// `lba` is passed directly to the SDMMC driver and `buf` receives the
+	/// sector contents. The current driver path expects `buf` to be exactly one
+	/// sector long.
 	async fn read_block(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), ()> {
 		self.inner.read_block(lba, buf).await?;
 		Ok(())
 	}
 
+	/// Read consecutive sectors from the TF card.
+	///
+	/// `lba` is the first sector and `buf.len()` determines the requested byte
+	/// count. The adapter currently loops over single-sector reads for simpler
+	/// bring-up diagnostics.
 	async fn read_blocks(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), ()> {
 		// Round up so a partially filled final sector is still read. The normal
 		// USB MSC path passes sector-aligned lengths, but this keeps the adapter
@@ -71,6 +81,11 @@ impl BlockDevice for TfBlockDevice {
         Ok(())
 	}
 
+	/// Write one 512-byte sector to the TF card.
+	///
+	/// This is the only built-in backend that opts into writes. `buf` must
+	/// contain exactly one sector because the lower-level SDMMC driver copies it
+	/// into a fixed-size `DataBlock`.
 	async fn write_block(&mut self, lba: u32, buf: &[u8]) -> Result<(), ()> {
 		self.inner.write_block(lba, buf).await?;
 		Ok(())

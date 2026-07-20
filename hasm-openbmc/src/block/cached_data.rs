@@ -56,6 +56,11 @@ impl<D: BlockDevice> CachedData<D> {
 }
 
 impl<D: BlockDevice> BlockDevice for CachedData<D> {
+    /// Read one sector through the cache window.
+    ///
+    /// `lba` is the requested sector number and `buf` must be large enough for
+    /// one 512-byte sector. A cache hit copies directly from the local window; a
+    /// miss reloads 24 sectors from the inner backend starting at `lba`.
     async fn read_block(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), ()> {
         let max_cached_blocks = (self.data.len() / 512) as u32;
         // Fast path: the requested sector falls inside the current cache
@@ -83,6 +88,11 @@ impl<D: BlockDevice> BlockDevice for CachedData<D> {
         Ok(())
     }
 
+    /// Read a contiguous range by delegating directly to the inner backend.
+    ///
+    /// This intentionally bypasses the single-sector cache because callers that
+    /// already request a larger range give the backend enough information to do
+    /// an efficient transfer, especially for remote HTTP Range reads.
     async fn read_blocks(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), ()> {
         self.inner.read_blocks(lba, buf).await?;
         Ok(())

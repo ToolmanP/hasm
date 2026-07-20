@@ -145,6 +145,20 @@ pub(crate) async fn read_capacity_10(sink: &mut impl ScsiDataSink) -> ScsiRespon
     }
 }
 
+/// Handle SCSI `READ(10)` by streaming sectors from a `BlockDevice` to `sink`.
+///
+/// Parameters:
+/// - `block_device`: backend that supplies 512-byte sectors. It may be a TF
+///   card, remote HTTP image, or synthetic example filesystem.
+/// - `sink`: data phase writer used to send bytes back to the USB host.
+/// - `cbw`: original USB MSC wrapper. The handler parses the LBA and block
+///   count from `cbw.cmd`, and uses `cbw.dtl` as the maximum number of bytes to
+///   transmit.
+///
+/// The command descriptor block stores LBA and transfer length in big-endian
+/// form. Data is read and sent one sector at a time to keep stack usage fixed.
+/// On a backend or USB write failure, the returned residue reports the bytes
+/// that were not transferred.
 pub(crate) async fn read_10<B: BlockDevice>(
     block_device: &mut B,
     sink: &mut impl ScsiDataSink,

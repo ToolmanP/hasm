@@ -25,6 +25,11 @@ pub static BOOT_SECTOR: [u8; 512] = build_boot_sector();
 pub struct ExampleBlockDevice;
 
 impl BlockDevice for ExampleBlockDevice {
+    /// Read one sector from the deterministic FAT16 image.
+    ///
+    /// `lba` selects one of the sparse metadata/data sectors listed in the
+    /// module comment. `buf` is filled with that sector, or with zeroes for an
+    /// unused sector.
     async fn read_block(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), ()> {
         // Serve only the sectors that contain filesystem metadata or file data.
         match lba {
@@ -38,6 +43,11 @@ impl BlockDevice for ExampleBlockDevice {
         Ok(())
     }
 
+    /// Read consecutive sectors from the synthetic disk.
+    ///
+    /// `lba` is the first sector and `buf.len()` determines how many bytes are
+    /// returned. The example backend delegates to `read_block` so single-sector
+    /// and multi-sector reads stay behaviorally identical.
     async fn read_blocks(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), ()> {
         // Keep the example backend simple by delegating multi-sector reads to the
         // single-sector implementation. This also exercises the same code path a

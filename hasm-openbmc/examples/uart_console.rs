@@ -25,6 +25,8 @@ use hasm_openbmc::{
 async fn main(spawner: Spawner) {
     let p = sys_init();
 
+    // This reuses the production Ethernet wiring so a console failure can be
+    // narrowed down to either network setup or the USART pins below.
     let eth_device = ethernet_device(
         p.ETH,
         p.PA1,
@@ -44,6 +46,7 @@ async fn main(spawner: Spawner) {
 
     let ip = get_board_ip();
     let uart = uart_init(p.USART1, p.PA10, p.PA9, UART_BAUDRATE);
+    // PA10 receives the Pi's TXD; PA9 is optional unless bidirectional serial is needed.
     info!("UART ready: Raspberry Pi TXD -> STM32 PA10 (USART1_RX)");
     info!("UART ready: optional Raspberry Pi RXD -> STM32 PA9 (USART1_TX)");
     info!("UART ready: open tcp://{}:{} before powering on the Raspberry Pi", ip, UART_BAUDRATE);

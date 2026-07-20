@@ -15,8 +15,11 @@ use {defmt_rtt as _, panic_probe as _};
 async fn main(spawner: Spawner) {
     let p = sys_init();
 
+    // PB3/PB4 are active-low pulse outputs wired to the target Pi power header.
+    // The HTTP task only enqueues requests; this task owns the timing-sensitive GPIO.
     let power_control = PowerControl::new(p.PB3, p.PB4);
 
+    // Ethernet is required for the Redfish-like HTTP power endpoints.
     let eth_device = ethernet_device(
         p.ETH,
         p.PA1,

@@ -36,6 +36,8 @@ async fn net_task(mut runner: embassy_net::Runner<'static, Ethernet<'static, ETH
 async fn main(spawner: Spawner) {
     let p = sys_init();
 
+    // This experiment bypasses the higher-level virtual_usb task so raw CBW,
+    // SCSI response, and CSW behavior can be inspected in one place.
     let eth_device = ethernet_device(
         p.ETH,
         p.PA1,
@@ -55,6 +57,8 @@ async fn main(spawner: Spawner) {
     msc_dev.new(p.USB_OTG_FS, p.PA12, p.PA11);
     unwrap!(spawner.spawn(usb_task(msc_dev.usb_device.take().unwrap())));
 
+    // The host-side image server is expected on this lab address and must
+    // support HTTP Range reads for SCSI READ(10).
     let ip = Ipv4Addr::new(192, 168, 10, 1);
     let port = 8000;
     let bdev = RemoteBlockDevice::new(stack, ip, port);

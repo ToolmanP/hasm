@@ -21,6 +21,7 @@ async fn main(spawner: Spawner) {
     let p = sys_init();
 
     let mut msc_dev = MSCDev::init();
+    // USB FS uses PA12 as D+ and PA11 as D- on this board.
     msc_dev.new(p.USB_OTG_FS, p.PA12, p.PA11);
     let usb = match msc_dev.usb_device.take() {
         Some(usb) => usb,
@@ -31,6 +32,8 @@ async fn main(spawner: Spawner) {
     };
     unwrap!(spawner.spawn(usb_device_task(usb)));
 
+    // The synthetic block device is deterministic and read-only, which makes
+    // host-side mount/enumeration bugs easier to reproduce than with real media.
     let bdev = ExampleBlockDevice;
     let cached_bdev = CachedData::new(bdev);
     

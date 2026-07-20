@@ -18,6 +18,8 @@ async fn main(spawner: Spawner) {
     let p = sys_init();
     info!("LAN8720 test start");
 
+    // Keep this pin list in the same order as the LAN8720 RMII wiring used by
+    // the main firmware. A link-up log here proves the production PHY path.
     let eth_device = ethernet_device(
         p.ETH,
         p.PA1,

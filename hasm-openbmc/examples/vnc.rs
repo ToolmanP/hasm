@@ -38,6 +38,8 @@ const SCREEN_HEIGHT: u16 = 200;
 async fn main(spawner: Spawner) {
     let mut config = StmConfig::default();
     {
+        // The VNC example is intentionally self-contained, so it repeats the
+        // clock setup instead of depending on the shared board init helper.
         config.rcc.hse = Some(Hse {
             freq: Hertz(25_000_000),
             mode: HseMode::Oscillator,
@@ -58,6 +60,8 @@ async fn main(spawner: Spawner) {
     let p = embassy_stm32::init(config);
     info!("Board Initialization ok");
 
+    // Locally administered MAC for lab use; change it if multiple boards share
+    // the same Ethernet segment.
     let mac =[0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
     let device = Ethernet::new(
         PACKETS.init(PacketQueue::new()),
@@ -81,6 +85,8 @@ async fn main(spawner: Spawner) {
     let gateway = Ipv4Address::new(192, 168, 10, 1);
     let dns_servers: Vec<Ipv4Address, 3> = Vec::new();
 
+    // This diagnostic server uses a separate static subnet from the main BMC
+    // defaults so it can be run without the rest of the firmware services.
     let static_config = StaticConfigV4 {
         address: cidr,
         gateway: Some(gateway),
@@ -102,6 +108,8 @@ async fn main(spawner: Spawner) {
     let mut rx_buffer = [0; 4096]; 
     let mut tx_buffer =[0; 4096];
 
+    // Accept one VNC session at a time; after a disconnect the buffers are
+    // reused and the server returns to listening.
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx_buffer, &mut tx_buffer);
         info!("VNC Server waiting for connection on 169.254.77.2:5900 ...");
@@ -125,6 +133,8 @@ async fn main(spawner: Spawner) {
 }
 
 fn generate_gradient_pixel(x: u16, y: u16) -> [u8; 3] {
+    // A generated pattern avoids storing a framebuffer while still exercising
+    // rectangle clipping and pixel-format conversion paths.
     let hue = ((x as u32 + y as u32) * 360 / (SCREEN_WIDTH as u32 + SCREEN_HEIGHT as u32)) as u16;
     let sat = 255;
     let val = 200;
@@ -162,7 +172,7 @@ async fn handle_vnc_session(socket: &mut TcpSocket<'_>) -> Result<(), ()> {
     server_init[0..2].copy_from_slice(&SCREEN_WIDTH.to_be_bytes());
     server_init[2..4].copy_from_slice(&SCREEN_HEIGHT.to_be_bytes());
     
-    // PixelFormat: 32-bit BGRA
+    // PixelFormat: 32-bit BGRA, raw encoding only.
     server_init[4] = 32;     // bits-per-pixel
     server_init[5] = 24;     // depth
     server_init[6] = 0;      // big-endian

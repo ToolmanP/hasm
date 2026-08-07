@@ -1,7 +1,11 @@
 #![no_std]
 #![no_main]
 
-use defmt::*;
+//! Power-control service example.
+//!
+//! Runs Ethernet, the HTTP power API, PB3/PB4 power pulses, and the PF6 state
+//! LED without UART or USB MSC.
+
 use embassy_executor::Spawner;
 use embassy_stm32::gpio::{Level, Speed};
 use hasm_openbmc::{drivers::{ethernet::ethernet_device, led::{led_init, led_task}}, hal::init::sys_init, net::{init_eth_stack, net_task}, services::{power_control::{PowerControl, power_task}, web_server::http_task}};
@@ -11,8 +15,11 @@ use {defmt_rtt as _, panic_probe as _};
 async fn main(spawner: Spawner) {
     let p = sys_init();
 
+    // PB3/PB4 are active-low pulse outputs wired to the target Pi power header.
+    // The HTTP task only enqueues requests; this task owns the timing-sensitive GPIO.
     let power_control = PowerControl::new(p.PB3, p.PB4);
 
+    // Ethernet is required for the Redfish-like HTTP power endpoints.
     let eth_device = ethernet_device(
         p.ETH,
         p.PA1,

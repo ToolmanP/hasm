@@ -1,11 +1,15 @@
 #![no_std]
 #![no_main]
 
+//! Ethernet link-status smoke test.
+//!
+//! Brings up the production RMII pin mapping and logs link state once per
+//! second, which is enough to validate PHY wiring before testing TCP services.
+
 use defmt::*;
 use embassy_executor::Spawner;
-use embassy_stm32::{eth::{Ethernet, GenericPhy}, peripherals::ETH};
 use embassy_time::{Timer, Duration};
-use hasm_openbmc::{drivers::ethernet::ethernet_device, hal::init::sys_init, net::init_eth_stack};
+use hasm_openbmc::{drivers::ethernet::ethernet_device, hal::init::sys_init, net::{init_eth_stack, net_task}};
 use {defmt_rtt as _, panic_probe as _};
 
 
@@ -14,6 +18,8 @@ async fn main(spawner: Spawner) {
     let p = sys_init();
     info!("LAN8720 test start");
 
+    // Keep this pin list in the same order as the LAN8720 RMII wiring used by
+    // the main firmware. A link-up log here proves the production PHY path.
     let eth_device = ethernet_device(
         p.ETH,
         p.PA1,

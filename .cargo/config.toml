@@ -6,3 +6,7 @@ target = "thumbv7em-none-eabi"
 
 [env]
 DEFMT_LOG = "info"
+
+[alias]
+test-host = "test -p hasm-openbmc --tests --no-default-features --features host-test --target x86_64-unknown-linux-gnu"
+coverage-host = "tarpaulin -p hasm-openbmc --tests --no-default-features --features host-test --target x86_64-unknown-linux-gnu --out Html --output-dir target/coverage"

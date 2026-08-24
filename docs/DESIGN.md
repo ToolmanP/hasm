@@ -6,6 +6,17 @@ HASM-OpenBMC 的目标是在 STM32F407ZG 上实现一个最小可用的 BMC：�
 
 系统优先保证结构清晰和可验证性，不追求完整 Redfish、完整 USB MSC 写入支持或高性能远程存储。
 
+## 设备与运行环境
+
+系统由主控设备、受控设备和镜像服务器主机三个角色组成。主控设备负责带外管理，受控设备是被启动和管理的计算节点，镜像服务器主机为主控设备提供镜像数据。
+
+| 角色 | 设备描述 | 主要硬件规格 | OS / 固件 | 运行的软件栈 |
+| --- | --- | --- | --- | --- |
+| 主控设备（BMC） | 采用 STM32F407ZG 的微控制器板，通过 UART、GPIO 和 USB OTG FS 连接树莓派，并通过以太网连接镜像服务器主机 | Arm Cortex-M4F，最高 168 MHz；256 KiB 片上 Flash（ROM）；64 KiB SRAM（RAM）；片上 USB OTG FS、USART 和以太网 MAC | 裸机固件，无通用 OS | Rust `no_std`；Embassy 异步运行时；`embassy-stm32` HAL；`embassy-net` TCP/IP 栈；`embassy-usb` USB Device/MSC |
+| 受控设备 | Raspberry Pi 4B，由主控设备控制电源、转发串口，并把主控设备枚举为只读 USB Mass Storage 启动盘 | Broadcom BCM2711，四核 Arm Cortex-A72；4GB RAM | ARM64 Linux；推荐镜像为 Alpine Linux，也可以使用满足树莓派 4 启动要求的其它 Linux 镜像 | 对应os搭载的软件栈 |
+| 镜像服务器主机 | 与 STM32 通过网络连接的开发/管理主机，保存完整启动镜像 | 无固定硬件规格；需要能够连接以太网 | Linux 或 Windows | Python 3 镜像服务器与控制台脚本 |
+
+
 ## 总体结构
 
 固件使用 Embassy 异步运行时。主要功能被拆成多个长期运行的 task：

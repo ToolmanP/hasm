@@ -9,4 +9,5 @@ DEFMT_LOG = "info"
 
 [alias]
 test-host = "test -p hasm-openbmc --tests --no-default-features --features host-test --target x86_64-unknown-linux-gnu"
+test-performance = "test -p hasm-openbmc --test performance_test --no-default-features --features host-test --target x86_64-unknown-linux-gnu -- --ignored --nocapture --test-threads=1"
 coverage-host = "tarpaulin -p hasm-openbmc --tests --no-default-features --features host-test --target x86_64-unknown-linux-gnu --out Html --output-dir target/coverage"

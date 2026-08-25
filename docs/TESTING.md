@@ -16,6 +16,7 @@ HASM-OpenBMC 是运行在 STM32F407ZG 上的 `no_std` 固件。项目同时包�
 | 构建和语法检查 | 否 | 验证固件、示例固件和 Python 脚本在当前源码下仍可编译或通过语法检查。 |
 | 示例固件运行测试 | 是 | 说明 `hasm-openbmc/examples/` 下各 example 如何上板运行，以及分别验证哪条硬件链路。 |
 | 整体功能测试 | 是 | 验证主机、STM32 BMC 和树莓派之间的完整远程管理链路，包括网络、USB MSC、串口、电源控制和远程镜像。 |
+| 硬件性能测试 | 是 | 测量串口控制台 RTT、Redfish HTTP 响应时延和主机侧镜像 Range 拉取速率。 |
 
 ## 测试范围
 
@@ -86,6 +87,14 @@ cargo coverage-host
 cargo tarpaulin -p hasm-openbmc --tests --no-default-features --features host-test --target x86_64-unknown-linux-gnu --out Html --output-dir target/coverage
 ```
 
+硬件性能测试使用单独入口，默认测试套件不会运行这些用例：
+
+```bash
+cargo test-performance
+```
+
+性能用例带有 `#[ignore]`，需要真实 BMC、UART 回环和镜像服务器。运行时使用单线程，避免多个用例同时占用实验设备。
+
 ## 单元测试用例
 
 当前主机侧测试文件位于 `hasm-openbmc/tests/`：
@@ -97,6 +106,7 @@ cargo tarpaulin -p hasm-openbmc --tests --no-default-features --features host-te
 | `example_fs_test.rs` | 示例 FAT16 block device |
 | `cached_data_test.rs` | block cache 行为 |
 | `scsi_cmd_test.rs` | SCSI command dispatcher 和响应数据 |
+| `performance_test.rs` | 串口、Redfish 和镜像服务器硬件性能测试；另含帧格式、百分位和 HTTP body 解析的主机测试 |
 | `common/mod.rs` | 测试用同步 executor |
 
 Python 主机工具测试文件位于 `python/tests/`：
@@ -248,6 +258,68 @@ python3 -m py_compile python/remote_image_server.py python/uart_console.py
 当前结论：通过。
 
 说明：该检查只验证 Python 源码语法，不启动镜像服务器、不连接串口或开发板，也不验证 `aiohttp` 等运行时依赖是否已安装。HTTP Range 解析、HTTP 请求构造和 telnet negotiation 过滤由 `python/tests/` 下的单元测试覆盖；真实网络和串口行为在整体功能测试阶段验证。
+
+## 硬件性能测试
+
+性能测试位于 `hasm-openbmc/tests/performance_test.rs`。测试结果会输出样本数、最小值、中位数、P95、P99 和最大值；第一版只验证协议和响应完整性，不对易受网络、主机调度影响的性能数据设置严格门槛。
+
+### 测试准备
+
+1. 烧录启用性能测试服务的固件：
+
+```bash
+cargo run -p hasm-openbmc --features performance-test
+```
+
+该 feature 会在 TCP `2323` 上运行串口测量协议，替代普通交互式 UART console。正常固件不启用此服务。
+
+2. 为 UART 提供原样回显。最简单的实验接线是先断开树莓派 UART，再把 STM32 的 PA9（TX）连接到 PA10（RX）。也可以连接运行二进制串口 echo 程序的外部设备。
+
+3. 启动镜像服务器：
+
+```bash
+python3 python/remote_image_server.py
+```
+
+4. 运行性能测试：
+
+```bash
+cargo test-performance
+```
+
+可以通过环境变量调整地址、样本数和请求大小：
+
+```bash
+BMC_HOST=169.254.1.2 \
+IMAGE_HOST=169.254.1.1 \
+PERF_SAMPLES=100 \
+PERF_SERIAL_BYTES=32 \
+PERF_IMAGE_BYTES=1048576 \
+PERF_IMAGE_SAMPLES=10 \
+cargo test-performance
+```
+
+### 串口控制台时延
+
+主机为每个请求记录发送前后的总 RTT；BMC 在收到完整测试帧后记录 `T1`，完成 UART 发送和回显接收后记录 `T2`，并把 `T2 - T1` 返回给主机。同一请求产生三个结果：
+
+```text
+总 RTT = 主机收到响应时间 - 主机发送请求时间
+UART 路径 RTT = T2 - T1
+Telnet/BMC 开销估算 = 总 RTT - UART 路径 RTT
+```
+
+UART 路径 RTT 包含 UART 双向传输、回显设备响应和 BMC 内部调度；相减结果包含主机 TCP、网络和 BMC TCP 请求处理，因此二者均为对应路径的工程测量值，不代表单个硬件模块的纯理论时延。
+
+单次 UART 往返等待上限为 2 秒。未连接回环、回显长度不足或设备中途断开时，BMC 会结束当前测量连接并重新监听；主机测试会报告本次读超时，修复接线后可直接重新运行。
+
+### Redfish HTTP 时延
+
+测试分别请求 `/ping`、`/redfish/v1` 和 `/redfish/v1/Systems/1`。每个样本重新建立 TCP 连接，并测量从写出请求到读完 `Connection: close` 响应的时间，结果包含 TCP、BMC HTTP 解析和响应传输。
+
+### 镜像服务器拉取速率
+
+测试主机直接向 `python/remote_image_server.py` 的 `/image` 发送 HTTP Range 请求，校验 `206` 响应和 body 长度，再按响应字节数除以耗时计算吞吐率。该结果衡量测试主机从镜像服务器拉取镜像的速率，不包含 STM32 `RemoteBlockDevice`、缓存或 USB MSC 路径。
 
 ### 示例固件构建检查
 

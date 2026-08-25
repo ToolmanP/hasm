@@ -9,3 +9,5 @@ pub mod virtual_usb;
 pub mod web_server;
 pub mod vnc_server;
 pub mod console;
+#[cfg(feature = "performance-test")]
+pub mod performance;

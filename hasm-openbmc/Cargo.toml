@@ -46,6 +46,7 @@ chrono = { version = "^0.4", default-features = false}
 default = ["firmware"]
 firmware = []
 host-test = []
+performance-test = ["firmware"]
 
 [package.metadata.embassy]
 build = [

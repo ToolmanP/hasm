@@ -7,7 +7,7 @@
 use hasm_openbmc::consts::PERFORMANCE_PORT;
 use std::{
     env,
-    io::{Read, Write},
+    io::{self, Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
     time::{Duration, Instant},
 };
@@ -145,11 +145,60 @@ fn http_get(addr: SocketAddr, path: &str, extra_headers: &[(&str, String)]) -> (
     stream
         .write_all(request.as_bytes())
         .expect("write HTTP request");
-    let mut response = Vec::new();
-    stream
-        .read_to_end(&mut response)
-        .expect("read HTTP response");
+    let response = read_http_response(&mut stream).expect("read HTTP response");
     (started.elapsed(), response)
+}
+
+fn read_http_response(reader: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut response = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        let count = reader.read(&mut chunk)?;
+        if count == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "connection closed before HTTP headers completed",
+            ));
+        }
+        response.extend_from_slice(&chunk[..count]);
+        if let Some(offset) = response.windows(4).position(|window| window == b"\r\n\r\n") {
+            break offset + 4;
+        }
+    };
+
+    let headers = std::str::from_utf8(&response[..header_end]).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "HTTP headers are not valid UTF-8",
+        )
+    })?;
+    let content_length = headers
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("Content-Length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length"))?;
+    let response_length = header_end
+        .checked_add(content_length)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "HTTP response is too large"))?;
+
+    while response.len() < response_length {
+        let remaining = response_length - response.len();
+        let read_length = remaining.min(chunk.len());
+        let count = reader.read(&mut chunk[..read_length])?;
+        if count == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "connection closed before HTTP body completed",
+            ));
+        }
+        response.extend_from_slice(&chunk[..count]);
+    }
+    response.truncate(response_length);
+    Ok(response)
 }
 
 fn response_body(response: &[u8]) -> &[u8] {
@@ -182,6 +231,31 @@ fn response_body_starts_after_http_headers() {
         response_body(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK"),
         b"OK"
     );
+}
+
+struct ResponseWithoutEof {
+    bytes: &'static [u8],
+    offset: usize,
+}
+
+impl Read for ResponseWithoutEof {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.offset == self.bytes.len() {
+            return Err(std::io::Error::from(std::io::ErrorKind::WouldBlock));
+        }
+        let count = buf.len().min(self.bytes.len() - self.offset);
+        buf[..count].copy_from_slice(&self.bytes[self.offset..self.offset + count]);
+        self.offset += count;
+        Ok(count)
+    }
+}
+
+#[test]
+fn http_response_finishes_after_content_length_without_waiting_for_eof() {
+    let bytes = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK";
+    let mut reader = ResponseWithoutEof { bytes, offset: 0 };
+
+    assert_eq!(read_http_response(&mut reader).unwrap(), bytes);
 }
 
 #[test]

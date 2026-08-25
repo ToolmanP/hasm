@@ -15,7 +15,10 @@ use defmt::*;
 use embassy_net::{Stack, tcp::TcpSocket};
 use {defmt_rtt as _, panic_probe as _};
 
-use crate::{services::power_control::{is_power_on, request_power_action, PowerAction}, utils::*};
+use crate::{
+    services::power_control::{PowerAction, is_power_on, request_power_action},
+    utils::*,
+};
 
 #[embassy_executor::task]
 pub async fn http_task(stack: Stack<'static>) {
@@ -24,7 +27,10 @@ pub async fn http_task(stack: Stack<'static>) {
 
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx_buffer, &mut tx_buffer);
-        info!("HTTP server listening on port {}:80...", stack.config_v4().unwrap().address);
+        info!(
+            "HTTP server listening on port {}:80...",
+            stack.config_v4().unwrap().address
+        );
         if let Err(e) = socket.accept(80).await {
             warn!("Accept error: {:?}", e);
             continue;
@@ -50,7 +56,9 @@ pub async fn handle_http_request(socket: &mut embassy_net::tcp::TcpSocket<'_>) {
                 if buf[..filled].windows(4).any(|w| w == b"\r\n\r\n") {
                     break 'read;
                 }
-                if filled >= buf.len() { break 'read; }
+                if filled >= buf.len() {
+                    break 'read;
+                }
             }
         }
     }
@@ -83,7 +91,13 @@ pub async fn handle_http_request(socket: &mut embassy_net::tcp::TcpSocket<'_>) {
         ("GET", "/redfish/v1/Systems/1") => {
             // Generate this response dynamically so the PowerState field follows
             // the atomic flag updated by the power-control task.
-            send_response(socket, 200, b"OK", dump_system_info("1", is_power_on()).as_bytes()).await;
+            send_response(
+                socket,
+                200,
+                b"OK",
+                dump_system_info("1", is_power_on()).as_bytes(),
+            )
+            .await;
         }
         // power control
         ("POST", "/redfish/v1/Systems/1/Actions/ComputerSystem.Reset") => {
@@ -111,7 +125,7 @@ pub async fn handle_http_request(socket: &mut embassy_net::tcp::TcpSocket<'_>) {
             send_response(socket, 404, b"Not Found", b"").await;
         }
     }
-    
+
     // Responses are handled in the match above; avoid duplicate handling here.
 
     let _ = socket.flush().await;
@@ -127,14 +141,18 @@ async fn send_response(
 ) {
     use embedded_io_async::Write;
     let mut num_buf = [0u8; 8];
-    
+
     // Compose the response from fixed byte slices and stack-formatted numbers.
     let _ = socket.write_all(b"HTTP/1.1 ").await;
     let _ = socket.write_all(itoa(status, &mut num_buf)).await;
     let _ = socket.write_all(b" ").await;
     let _ = socket.write_all(reason).await;
-    let _ = socket.write_all(b"\r\nContent-Type: application/json\r\nContent-Length: ").await;
-    let _ = socket.write_all(itoa(body.len() as u16, &mut num_buf)).await;
+    let _ = socket
+        .write_all(b"\r\nContent-Type: application/json\r\nContent-Length: ")
+        .await;
+    let _ = socket
+        .write_all(itoa(body.len() as u16, &mut num_buf))
+        .await;
     let _ = socket.write_all(b"\r\nConnection: close\r\n\r\n").await;
     if !body.is_empty() {
         let _ = socket.write_all(body).await;

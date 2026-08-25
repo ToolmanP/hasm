@@ -35,3 +35,4 @@ pub mod net;
 pub mod block;
 pub mod utils;
 pub mod consts;
+pub mod storage_metrics;

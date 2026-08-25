@@ -11,13 +11,13 @@
 //! The server handles client pixel-format requests for 32-bit and 16-bit output
 //! so common VNC viewers can connect without custom settings.
 
+use defmt::{info, warn};
 use embassy_net::{Stack, tcp::TcpSocket};
 use embedded_io_async::{Read, Write};
-use defmt::{info, warn};
 use {defmt_rtt as _, panic_probe as _};
 
 const SCREEN_WIDTH: u16 = 200;
-const SCREEN_HEIGHT: u16 = 200; 
+const SCREEN_HEIGHT: u16 = 200;
 
 #[embassy_executor::task]
 pub async fn vnc_task(stack: Stack<'static>) {
@@ -26,7 +26,10 @@ pub async fn vnc_task(stack: Stack<'static>) {
 
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx_buffer, &mut tx_buffer);
-        info!("VNC server listening on port {}:·5900...", stack.config_v4().unwrap().address);
+        info!(
+            "VNC server listening on port {}:·5900...",
+            stack.config_v4().unwrap().address
+        );
         if let Err(e) = socket.accept(5900).await {
             warn!("Accept error: {:?}", e);
             continue;
@@ -45,34 +48,36 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
 
     // Security negotiation: advertise and accept "None" authentication.
     let _ = socket.write_all(&[1, 1]).await;
-    let mut sec_type =[0u8; 1];
+    let mut sec_type = [0u8; 1];
     let _ = socket.read_exact(&mut sec_type).await;
-    if sec_type[0] != 1 { return; }
+    if sec_type[0] != 1 {
+        return;
+    }
     let _ = socket.write_all(&[0, 0, 0, 0]).await;
 
     let mut client_init = [0u8; 1];
     let _ = socket.read_exact(&mut client_init).await;
 
     // ServerInit message with a fixed framebuffer and the server name.
-    let mut server_init =[0u8; 32];
+    let mut server_init = [0u8; 32];
     server_init[0..2].copy_from_slice(&SCREEN_WIDTH.to_be_bytes());
     server_init[2..4].copy_from_slice(&SCREEN_HEIGHT.to_be_bytes());
-    
+
     // PixelFormat: 32-bit BGRA
-    server_init[4] = 32;     // bits-per-pixel
-    server_init[5] = 24;     // depth
-    server_init[6] = 0;      // big-endian
-    server_init[7] = 1;      // true-color
-    server_init[8..10].copy_from_slice(&(255u16).to_be_bytes());  
-    server_init[10..12].copy_from_slice(&(255u16).to_be_bytes()); 
-    server_init[12..14].copy_from_slice(&(255u16).to_be_bytes()); 
-    server_init[14] = 16;    
-    server_init[15] = 8;     
-    server_init[16] = 0;     
-    
+    server_init[4] = 32; // bits-per-pixel
+    server_init[5] = 24; // depth
+    server_init[6] = 0; // big-endian
+    server_init[7] = 1; // true-color
+    server_init[8..10].copy_from_slice(&(255u16).to_be_bytes());
+    server_init[10..12].copy_from_slice(&(255u16).to_be_bytes());
+    server_init[12..14].copy_from_slice(&(255u16).to_be_bytes());
+    server_init[14] = 16;
+    server_init[15] = 8;
+    server_init[16] = 0;
+
     server_init[20..24].copy_from_slice(&(8u32).to_be_bytes());
     server_init[24..32].copy_from_slice(b"STM32VNC");
-    
+
     let _ = socket.write_all(&server_init).await;
     info!("✓ Server Init Sent. Entering Event Loop!");
 
@@ -95,11 +100,14 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
                 match socket.read_exact(&mut payload).await {
                     Ok(_) => {
                         current_bpp = payload[4]; // Track the bit depth requested by the client.
-                        info!("[VNC] SetPixelFormat, client requested: {} bpp", current_bpp);
+                        info!(
+                            "[VNC] SetPixelFormat, client requested: {} bpp",
+                            current_bpp
+                        );
                     }
                     Err(_) => return,
                 }
-            },
+            }
             // Set encoding format.
             2 => {
                 // The current framebuffer is raw-only; read and discard the
@@ -115,7 +123,7 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
                     }
                     Err(_) => return,
                 }
-            },
+            }
             // Client framebuffer update request.
             3 => {
                 // FramebufferUpdateRequest asks for a rectangle. Clamp it to the
@@ -125,13 +133,13 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
                     warn!("⚠️ Failed to read FB Request payload");
                     return;
                 }
-                
+
                 let _inc = payload[0];
                 let req_x = u16::from_be_bytes([payload[1], payload[2]]);
                 let req_y = u16::from_be_bytes([payload[3], payload[4]]);
                 let req_w = u16::from_be_bytes([payload[5], payload[6]]);
                 let req_h = u16::from_be_bytes([payload[7], payload[8]]);
-                
+
                 let start_x = req_x.min(SCREEN_WIDTH);
                 let start_y = req_y.min(SCREEN_HEIGHT);
                 let width = req_w.min(SCREEN_WIDTH - start_x);
@@ -141,45 +149,50 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
                     continue; // Ignore invalid rectangles.
                 }
 
-                let mut header = [0u8; 16]; 
-                header[0] = 0; 
+                let mut header = [0u8; 16];
+                header[0] = 0;
                 header[1] = 0;
                 header[2..4].copy_from_slice(&(1u16).to_be_bytes()); // 1 rect
-                
+
                 header[4..6].copy_from_slice(&(start_x).to_be_bytes());
                 header[6..8].copy_from_slice(&(start_y).to_be_bytes());
                 header[8..10].copy_from_slice(&(width).to_be_bytes());
                 header[10..12].copy_from_slice(&(height).to_be_bytes());
                 header[12..16].copy_from_slice(&(0i32).to_be_bytes()); // Raw
                 let _ = socket.write_all(&header).await;
-                
+
                 let bytes_per_pixel = ((current_bpp / 8) as usize).max(1);
                 // Worst case is 200 pixels * 4 bytes, matching the 800-byte
                 // line buffer. Requests are clamped to screen bounds above.
-                let mut line = [0u8; 800]; 
-                
+                let mut line = [0u8; 800];
+
                 for y in start_y..(start_y + height) {
                     for x in 0..width {
                         let [r, g, b] = generate_gradient_pixel(start_x + x, start_y + y);
                         let i = (x as usize) * bytes_per_pixel;
-                        
-                        if bytes_per_pixel == 4 { // 32-bit BGRA.
+
+                        if bytes_per_pixel == 4 {
+                            // 32-bit BGRA.
                             line[i + 0] = b;
                             line[i + 1] = g;
                             line[i + 2] = r;
                             line[i + 3] = 0;
-                        } else if bytes_per_pixel == 2 { // 16-bit RGB565 fallback.
-                            let rgb565 = ((r as u16 >> 3) << 11) | ((g as u16 >> 2) << 5) | (b as u16 >> 3);
+                        } else if bytes_per_pixel == 2 {
+                            // 16-bit RGB565 fallback.
+                            let rgb565 =
+                                ((r as u16 >> 3) << 11) | ((g as u16 >> 2) << 5) | (b as u16 >> 3);
                             let bytes = rgb565.to_le_bytes();
                             line[i + 0] = bytes[0];
                             line[i + 1] = bytes[1];
-                        } else { 
-                            line[i] = g; 
+                        } else {
+                            line[i] = g;
                         }
                     }
-                    let _ = socket.write_all(&line[..(width as usize * bytes_per_pixel)]).await;
+                    let _ = socket
+                        .write_all(&line[..(width as usize * bytes_per_pixel)])
+                        .await;
                 }
-            },
+            }
             // Keyboard event.
             4 => {
                 // Keyboard events are logged only; this diagnostic VNC server is
@@ -188,7 +201,8 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
                 match socket.read_exact(&mut payload).await {
                     Ok(_) => {
                         let pressed = payload[0] == 1;
-                        let key = u32::from_be_bytes([payload[3], payload[4], payload[5], payload[6]]);
+                        let key =
+                            u32::from_be_bytes([payload[3], payload[4], payload[5], payload[6]]);
                         info!("⌨️  Key Event: Keycode={}, Pressed={}", key, pressed);
                     }
                     Err(_) => {
@@ -196,12 +210,12 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
                         return;
                     }
                 }
-            },
+            }
             // Pointer event.
             5 => {
                 // Pointer events are also diagnostic-only. Decoding button bits
                 // makes viewer behavior visible in defmt logs.
-                let mut payload =[0u8; 5];
+                let mut payload = [0u8; 5];
                 match socket.read_exact(&mut payload).await {
                     Ok(_) => {
                         let btn = payload[0];
@@ -224,7 +238,7 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
                         return;
                     }
                 }
-            },
+            }
             // Client clipboard text.
             6 => {
                 // ClientCutText payload is not used; drain it so later messages
@@ -236,9 +250,12 @@ pub async fn handle_vnc_session(socket: &mut TcpSocket<'_>) {
                     let mut b = [0u8; 1];
                     let _ = socket.read_exact(&mut b).await;
                 }
-            },
+            }
             _ => {
-                warn!("⚠️  Unknown message type: {} (0x{:02x}), treating as error", msg_type[0], msg_type[0]);
+                warn!(
+                    "⚠️  Unknown message type: {} (0x{:02x}), treating as error",
+                    msg_type[0], msg_type[0]
+                );
                 return;
             }
         }
@@ -250,17 +267,17 @@ fn generate_gradient_pixel(x: u16, y: u16) -> [u8; 3] {
     let hue = ((x as u32 + y as u32) * 360 / (SCREEN_WIDTH as u32 + SCREEN_HEIGHT as u32)) as u16;
     let sat = 255;
     let val = 200;
-    
+
     let h = (hue / 60) % 6;
     let c = ((val as u32 * sat as u32) / 255) as u8;
     let x_val = (c as u32 * (60 - ((hue % 60) as u32))) / 60;
-    
+
     match h {
         0 => [c, x_val as u8, 0],
         1 => [x_val as u8, c, 0],
-        2 =>[0, c, x_val as u8],
+        2 => [0, c, x_val as u8],
         3 => [0, x_val as u8, c],
         4 => [x_val as u8, 0, c],
-        _ =>[c, 0, x_val as u8],
+        _ => [c, 0, x_val as u8],
     }
 }

@@ -18,13 +18,17 @@
 //! All numeric formatting is done into stack buffers to avoid `alloc` and keep
 //! the firmware compatible with `no_std`.
 
+use crate::{
+    block::BlockDevice,
+    utils::{format_ip, u32_to_ascii},
+};
 use defmt::*;
-use crate::{block::BlockDevice, utils::{format_ip, u32_to_ascii}};
 
-use {defmt_rtt as _, panic_probe as _};
-use embassy_net::{tcp::TcpSocket, Ipv4Address, Stack};
+use embassy_net::{Ipv4Address, Stack, tcp::TcpSocket};
+use embassy_time::Instant;
 use embedded_io_async::Write;
 use panic_probe as _;
+use {defmt_rtt as _, panic_probe as _};
 
 /// Block backend that retrieves sectors from a host-side HTTP image server.
 pub struct RemoteBlockDevice {
@@ -34,12 +38,29 @@ pub struct RemoteBlockDevice {
     server: Ipv4Address,
     /// TCP port of the image server.
     port: u16,
+    /// Enable HTTP fetch metrics for the dedicated performance firmware.
+    measure: bool,
 }
 
 impl RemoteBlockDevice {
     /// Create a backend pointed at `server:port`.
     pub fn new(stack: Stack<'static>, server: Ipv4Address, port: u16) -> Self {
-        Self { stack, server, port }
+        Self {
+            stack,
+            server,
+            port,
+            measure: false,
+        }
+    }
+
+    /// Create a backend that records HTTP fetch metrics.
+    pub fn new_measured(stack: Stack<'static>, server: Ipv4Address, port: u16) -> Self {
+        Self {
+            stack,
+            server,
+            port,
+            measure: true,
+        }
     }
 }
 
@@ -69,6 +90,22 @@ impl BlockDevice for RemoteBlockDevice {
             return Ok(());
         }
 
+        let started_us = Instant::now().as_micros();
+        macro_rules! fail_fetch {
+            () => {{
+                if self.measure {
+                    let now_us = Instant::now().as_micros();
+                    crate::storage_metrics::record_http(
+                        now_us,
+                        now_us.saturating_sub(started_us),
+                        0,
+                        true,
+                    );
+                }
+                return Err(());
+            }};
+        }
+
         let mut socket_rx_buffer = [0u8; 1024];
         let mut socket_tx_buffer = [0u8; 512];
         let mut socket = TcpSocket::new(self.stack, &mut socket_rx_buffer, &mut socket_tx_buffer);
@@ -79,10 +116,13 @@ impl BlockDevice for RemoteBlockDevice {
         // HTTP byte ranges are inclusive, matching the `end_byte` expression
         // above. A one-sector read at LBA 0 therefore asks for bytes 0..511.
         let remote_endpoint = (self.server, self.port);
-        debug!("RemoteImage: GET /image Range={}..{} -> connecting", start_byte, end_byte);
+        debug!(
+            "RemoteImage: GET /image Range={}..{} -> connecting",
+            start_byte, end_byte
+        );
         if let Err(e) = socket.connect(remote_endpoint).await {
             warn!("connect error: {:?}", e);
-            return Err(());
+            fail_fetch!();
         }
         debug!("RemoteImage: connected to server");
 
@@ -96,7 +136,7 @@ impl BlockDevice for RemoteBlockDevice {
         let s = format_ip(self.server, &mut ip_buf);
         let _ = socket.write_all(s).await;
         let _ = socket.write_all(b"\r\nRange: bytes=").await;
-        
+
         let start_ascii = u32_to_ascii(start_byte, &mut numbuf);
         let _ = socket.write_all(start_ascii).await;
         let _ = socket.write_all(b"-").await;
@@ -110,14 +150,23 @@ impl BlockDevice for RemoteBlockDevice {
         let mut filled = 0usize;
         'read_hdr: loop {
             match socket.read(&mut header_buf[filled..]).await {
-                Ok(0) => { warn!("socket closed while reading header"); return Err(()); }
-                Err(_) => { warn!("socket read error while reading header"); return Err(()); }
+                Ok(0) => {
+                    warn!("socket closed while reading header");
+                    fail_fetch!();
+                }
+                Err(_) => {
+                    warn!("socket read error while reading header");
+                    fail_fetch!();
+                }
                 Ok(n) => {
                     filled += n;
                     if header_buf[..filled].windows(4).any(|w| w == b"\r\n\r\n") {
                         break 'read_hdr;
                     }
-                    if filled >= header_buf.len() { warn!("header too large"); return Err(()); }
+                    if filled >= header_buf.len() {
+                        warn!("header too large");
+                        fail_fetch!();
+                    }
                 }
             }
         }
@@ -150,8 +199,14 @@ impl BlockDevice for RemoteBlockDevice {
         while got < total_bytes {
             let dst = &mut buf[got..];
             match socket.read(dst).await {
-                Ok(0) => { warn!("socket closed while reading body"); return Err(()); }
-                Err(_) => { warn!("socket read error while reading body"); return Err(()); }
+                Ok(0) => {
+                    warn!("socket closed while reading body");
+                    fail_fetch!();
+                }
+                Err(_) => {
+                    warn!("socket read error while reading body");
+                    fail_fetch!();
+                }
                 Ok(n) => got += n,
             }
         }
@@ -160,7 +215,20 @@ impl BlockDevice for RemoteBlockDevice {
         socket.close();
         // Log after the buffer is filled so an operator can correlate successful
         // SCSI reads with the Python server's Range log.
-        info!("RemoteImage: fetched byte range {}..{} ({} bytes, LBA {})", start_byte, end_byte, total_bytes, lba);
+        info!(
+            "RemoteImage: fetched byte range {}..{} ({} bytes, LBA {})",
+            start_byte, end_byte, total_bytes, lba
+        );
+
+        if self.measure {
+            let now_us = Instant::now().as_micros();
+            crate::storage_metrics::record_http(
+                now_us,
+                now_us.saturating_sub(started_us),
+                total_bytes as u32,
+                false,
+            );
+        }
 
         Ok(())
     }

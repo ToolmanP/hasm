@@ -4,10 +4,9 @@
 //! USB storage, management HTTP, the optional VNC diagnostic endpoint, and the
 //! TCP UART console bridge.
 
+pub mod console;
+pub mod performance;
 pub mod power_control;
 pub mod virtual_usb;
-pub mod web_server;
 pub mod vnc_server;
-pub mod console;
-#[cfg(feature = "performance-test")]
-pub mod performance;
+pub mod web_server;

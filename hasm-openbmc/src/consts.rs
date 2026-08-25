@@ -26,7 +26,7 @@ pub const UART_BAUDRATE: u32 = 115_200;
 /// TCP port that exposes the UART bridge to the host.
 pub const TELNET_PORT: u16 = 2323;
 /// UART request/response measurement service. It replaces the normal console
-/// on the same port when the `performance-test` feature is enabled.
+/// on the same port in the dedicated `serial_performance` firmware.
 pub const PERFORMANCE_PORT: u16 = TELNET_PORT;
 /// TCP port of the Python image server running on the host PC.
 pub const IMG_SERVER_PORT: u16 = 8000;

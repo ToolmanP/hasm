@@ -1,6 +1,6 @@
 //! UART hardware-in-the-loop latency measurement service.
 //!
-//! This service is compiled only with `performance-test`. It replaces the
+//! The dedicated `serial_performance` firmware runs this service instead of the
 //! interactive console on port 2323, sends each framed payload through UART,
 //! waits for an external echo, and reports the UART-path RTT measured by the
 //! STM32 monotonic clock. The host measures total RTT around the same request.

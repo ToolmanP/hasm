@@ -54,11 +54,24 @@ fn socket_addr(host_var: &str, default_host: &str, default_port: u16) -> SocketA
 
 fn connect(addr: SocketAddr) -> TcpStream {
     let timeout = Duration::from_secs(2);
-    let stream = TcpStream::connect_timeout(&addr, timeout)
-        .unwrap_or_else(|error| panic!("failed to connect to {addr}: {error}"));
-    stream.set_read_timeout(Some(timeout)).unwrap();
-    stream.set_write_timeout(Some(timeout)).unwrap();
-    stream
+    let deadline = Instant::now() + timeout;
+
+    loop {
+        match TcpStream::connect_timeout(&addr, timeout) {
+            Ok(stream) => {
+                stream.set_read_timeout(Some(timeout)).unwrap();
+                stream.set_write_timeout(Some(timeout)).unwrap();
+                return stream;
+            }
+            Err(error)
+                if error.kind() == io::ErrorKind::ConnectionRefused
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(error) => panic!("failed to connect to {addr}: {error}"),
+        }
+    }
 }
 
 fn serial_request(sequence: u32, payload: &[u8]) -> Vec<u8> {
@@ -259,7 +272,26 @@ fn http_response_finishes_after_content_length_without_waiting_for_eof() {
 }
 
 #[test]
-#[ignore = "requires performance-test firmware and UART echo wiring"]
+fn connect_retries_a_temporarily_refused_connection() {
+    use std::{net::TcpListener, thread};
+
+    let reservation = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = reservation.local_addr().unwrap();
+    drop(reservation);
+
+    let server = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(30));
+        let listener = TcpListener::bind(addr).unwrap();
+        listener.accept().unwrap();
+    });
+
+    let stream = connect(addr);
+    drop(stream);
+    server.join().unwrap();
+}
+
+#[test]
+#[ignore = "requires serial_performance firmware and UART echo wiring"]
 fn serial_console_latency() {
     let addr = socket_addr("BMC_HOST", "169.254.1.2", PERFORMANCE_PORT);
     let samples = env_usize("PERF_SAMPLES", 100);
@@ -313,35 +345,4 @@ fn redfish_http_latency() {
         }
         print_summary(&format!("Redfish GET {path}"), &timings);
     }
-}
-
-#[test]
-#[ignore = "requires the remote image server on the lab network"]
-fn image_server_pull_throughput() {
-    let addr = socket_addr("IMAGE_HOST", "169.254.1.1", 8000);
-    let bytes = env_usize("PERF_IMAGE_BYTES", 1024 * 1024);
-    let samples = env_usize("PERF_IMAGE_SAMPLES", 10);
-    let range = format!("bytes=0-{}", bytes - 1);
-    let mut timings = Vec::with_capacity(samples);
-
-    for _ in 0..samples {
-        let (elapsed, response) = http_get(addr, "/image", &[("Range", range.clone())]);
-        assert!(
-            response.starts_with(b"HTTP/1.1 206 "),
-            "image server did not return 206"
-        );
-        assert_eq!(
-            response_body(&response).len(),
-            bytes,
-            "short image response"
-        );
-        timings.push(elapsed);
-    }
-
-    print_summary("image server Range pull", &timings);
-    let median = summarize(&timings).median.as_secs_f64();
-    println!(
-        "median throughput: {:.2} MiB/s",
-        bytes as f64 / median / 1024.0 / 1024.0
-    );
 }

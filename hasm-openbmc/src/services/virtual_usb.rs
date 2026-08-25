@@ -22,34 +22,51 @@ use crate::drivers::usb_msc::device::ScsiDataSink;
 use crate::drivers::usb_msc::scsi::{self, ScsiResponse};
 use crate::drivers::usb_msc::transport::Cbw;
 use crate::drivers::usb_msc::transport::Csw;
-use embassy_stm32::usb::Driver;
 use embassy_stm32::peripherals::USB_OTG_FS;
+use embassy_stm32::usb::Driver;
+use embassy_time::Instant;
 use embassy_usb::UsbDevice;
 
 #[embassy_executor::task]
-pub async fn usb_device_task(
-    mut usb: UsbDevice<'static, Driver<'static, USB_OTG_FS>>,
-) -> ! {
+pub async fn usb_device_task(mut usb: UsbDevice<'static, Driver<'static, USB_OTG_FS>>) -> ! {
     // Never returns: USB bus state is driven from inside Embassy's device future.
     usb.run().await
 }
 
 /// Run USB MSC with a physical TF-card backend.
 #[embassy_executor::task]
-pub async fn tf_usb_task(bdev: CachedData<TfBlockDevice>, sink: MSCDev<Driver<'static, USB_OTG_FS>>) -> ! {
-    run_usb(bdev, sink).await
+pub async fn tf_usb_task(
+    bdev: CachedData<TfBlockDevice>,
+    sink: MSCDev<Driver<'static, USB_OTG_FS>>,
+) -> ! {
+    run_usb::<_, false>(bdev, sink).await
 }
 
 /// Run USB MSC with a host-side HTTP range image backend.
 #[embassy_executor::task]
-pub async fn remote_usb_task(bdev: CachedData<RemoteBlockDevice>, sink: MSCDev<Driver<'static, USB_OTG_FS>>) -> ! {
-    run_usb(bdev, sink).await
+pub async fn remote_usb_task(
+    bdev: CachedData<RemoteBlockDevice>,
+    sink: MSCDev<Driver<'static, USB_OTG_FS>>,
+) -> ! {
+    run_usb::<_, false>(bdev, sink).await
+}
+
+/// Run the remote-image MSC path with storage performance instrumentation.
+#[embassy_executor::task]
+pub async fn remote_performance_usb_task(
+    bdev: CachedData<RemoteBlockDevice>,
+    sink: MSCDev<Driver<'static, USB_OTG_FS>>,
+) -> ! {
+    run_usb::<_, true>(bdev, sink).await
 }
 
 /// Run USB MSC with the in-memory example FAT image backend.
 #[embassy_executor::task]
-pub async fn example_usb_task(bdev: CachedData<ExampleBlockDevice>, sink: MSCDev<Driver<'static, USB_OTG_FS>>) -> ! {
-    run_usb(bdev, sink).await
+pub async fn example_usb_task(
+    bdev: CachedData<ExampleBlockDevice>,
+    sink: MSCDev<Driver<'static, USB_OTG_FS>>,
+) -> ! {
+    run_usb::<_, false>(bdev, sink).await
 }
 
 /// Main MSC command loop.
@@ -57,7 +74,10 @@ pub async fn example_usb_task(bdev: CachedData<ExampleBlockDevice>, sink: MSCDev
 /// Each iteration reads one CBW, dispatches the contained SCSI command, and
 /// sends one CSW. Bulk-Only Transport depends on that strict command/data/status
 /// ordering, so errors are logged and the loop waits for the next host command.
-async fn run_usb<D: BlockDevice>(mut cached_bdev: CachedData<D>, mut sink: MSCDev<Driver<'static, USB_OTG_FS>>) -> ! {
+async fn run_usb<D: BlockDevice, const MEASURE: bool>(
+    mut cached_bdev: CachedData<D>,
+    mut sink: MSCDev<Driver<'static, USB_OTG_FS>>,
+) -> ! {
     let mut cbw_buf = [0u8; 31];
 
     loop {
@@ -74,6 +94,10 @@ async fn run_usb<D: BlockDevice>(mut cached_bdev: CachedData<D>, mut sink: MSCDe
         };
 
         let cbw = Cbw::from_bytes(&cbw_buf);
+        let read_token = (MEASURE && cbw.cmd[0] == scsi::SCSI_READ_10).then(|| {
+            let now_us = Instant::now().as_micros();
+            crate::storage_metrics::begin_scsi_read(now_us)
+        });
         // `handle_scsi_cmd` performs any data phase before returning status.
         let response: ScsiResponse = scsi::handle_scsi_cmd(&mut cached_bdev, &mut sink, cbw).await;
 
@@ -81,8 +105,22 @@ async fn run_usb<D: BlockDevice>(mut cached_bdev: CachedData<D>, mut sink: MSCDe
         // just issued.
         let csw = Csw::new(cbw.tag, response.residue, response.status as u8);
         let csw_buf = csw.to_bytes();
-        if let Err(e) = sink.write(&csw_buf).await {
+        let csw_failed = if let Err(e) = sink.write(&csw_buf).await {
             warn!("MSC CSW write error: {:?}", e.usb_error);
+            true
+        } else {
+            false
+        };
+
+        if let Some(token) = read_token {
+            let failed = response.status != scsi::ScsiStatus::ScsiSuccess || csw_failed;
+            let transferred = cbw.dtl.saturating_sub(response.residue);
+            crate::storage_metrics::finish_scsi_read(
+                token,
+                Instant::now().as_micros(),
+                transferred,
+                failed,
+            );
         }
     }
 }

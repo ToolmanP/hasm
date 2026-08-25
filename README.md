@@ -124,9 +124,11 @@ python python/uart_console.py --stm32-host 169.254.1.2 --img-host 169.254.1.1
 - `blinky.rs`：LED 和基础运行环境测试。
 - `ethernet.rs`：以太网链路测试。
 - `uart_console.rs`：远程串口控制台。
+- `serial_performance.rs`：STM32 USART 硬件回环性能测试固件。
 - `power.rs`：HTTP 电源控制。
 - `example_fs.rs`：内置 FAT 示例盘。
 - `tf.rs`：TF 卡作为 USB MSC 后端。
+- `remote_usb_performance.rs`：远程镜像到树莓派 USB MSC 路径的独立性能测试固件。
 - `vnc.rs`：实验性 VNC/RFB 服务。
 
 运行示例：

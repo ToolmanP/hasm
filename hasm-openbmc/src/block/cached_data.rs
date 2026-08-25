@@ -37,7 +37,9 @@ pub struct CachedData<D: BlockDevice> {
     /// First LBA represented by `data`.
     start_lba: u32,
     /// Whether `data` contains a loaded window.
-    valid: bool
+    valid: bool,
+    /// Enable storage-path metrics for the dedicated performance firmware.
+    measure: bool,
 }
 
 impl<D: BlockDevice> CachedData<D> {
@@ -50,8 +52,16 @@ impl<D: BlockDevice> CachedData<D> {
             #[cfg(feature = "host-test")]
             data: [0u8; 24 * 512],
             start_lba: 0,
-            valid: false
+            valid: false,
+            measure: false,
         }
+    }
+
+    /// Create a cache that records events for the dedicated performance firmware.
+    pub fn new_measured(inner: D) -> Self {
+        let mut cache = Self::new(inner);
+        cache.measure = true;
+        cache
     }
 }
 
@@ -65,21 +75,32 @@ impl<D: BlockDevice> BlockDevice for CachedData<D> {
         let max_cached_blocks = (self.data.len() / 512) as u32;
         // Fast path: the requested sector falls inside the current cache
         // window, so no backend I/O or TCP connection is needed.
-        if self.valid &&
-           lba >= self.start_lba &&
-           lba < self.start_lba + max_cached_blocks {
+        if self.valid && lba >= self.start_lba && lba < self.start_lba + max_cached_blocks {
+            #[cfg(target_arch = "arm")]
+            if self.measure {
+                crate::storage_metrics::record_cache_hit(embassy_time::Instant::now().as_micros());
+            }
 
             let offset = (lba - self.start_lba) as usize;
             buf.copy_from_slice(&self.data[offset * 512..(offset + 1) * 512]);
             return Ok(());
-        } 
+        }
 
         // triggers a new cache load
         // On a miss, align the new cache window exactly at the requested LBA.
         // This favors forward sequential reads, which are the common case while
         // firmware and bootloaders scan the virtual USB disk.
         #[cfg(not(feature = "host-test"))]
-        info!("Cache miss for LBA {}, loading blocks {}-{}", lba, lba, lba + max_cached_blocks - 1);
+        info!(
+            "Cache miss for LBA {}, loading blocks {}-{}",
+            lba,
+            lba,
+            lba + max_cached_blocks - 1
+        );
+        #[cfg(target_arch = "arm")]
+        if self.measure {
+            crate::storage_metrics::record_cache_miss(embassy_time::Instant::now().as_micros());
+        }
         self.start_lba = lba;
         self.inner.read_blocks(lba, &mut self.data[..]).await?;
         self.valid = true;

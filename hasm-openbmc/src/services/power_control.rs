@@ -11,9 +11,13 @@
 //! Atomic ordering is relaxed because this value is not protecting memory; it is
 //! a small status flag shared between cooperative Embassy tasks.
 
-use defmt::info;
 use core::sync::atomic::{AtomicBool, Ordering};
-use embassy_stm32::{Peri, gpio::{Level, Output, Speed}, peripherals::{PB3, PB4}};
+use defmt::info;
+use embassy_stm32::{
+    Peri,
+    gpio::{Level, Output, Speed},
+    peripherals::{PB3, PB4},
+};
 use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, signal::Signal};
 use embassy_time::Timer;
 
@@ -30,7 +34,11 @@ pub enum PowerAction {
 
 /// Request a power-state change and notify the GPIO task.
 pub fn set_power_state(state: bool) {
-    POWER_SIGNAL.signal(if state { PowerAction::On } else { PowerAction::ForceOff });
+    POWER_SIGNAL.signal(if state {
+        PowerAction::On
+    } else {
+        PowerAction::ForceOff
+    });
 }
 
 /// Request a power-control operation and notify the GPIO task.
@@ -68,7 +76,7 @@ pub struct PowerControl {
     /// Active-low line used to request a force-off pulse.
     power_off_pin: Output<'static>,
     /// Active-low line used to request a power-on pulse.
-    power_on_pin: Output<'static>
+    power_on_pin: Output<'static>,
 }
 
 impl PowerControl {
@@ -78,7 +86,7 @@ impl PowerControl {
         let power_on_pin = Output::new(power_on_pin, Level::High, Speed::Low);
         Self {
             power_off_pin,
-            power_on_pin
+            power_on_pin,
         }
     }
 

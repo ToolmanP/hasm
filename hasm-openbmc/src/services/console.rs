@@ -11,12 +11,12 @@
 //! The bridge runs a bidirectional `select`: whichever direction exits first
 //! ends the session and lets the outer loop accept a new client.
 
+use crate::consts::TELNET_PORT;
 use defmt::*;
-use embassy_futures::select::{select, Either};
+use embassy_futures::select::{Either, select};
 use embassy_net::{Stack, tcp::TcpSocket};
 use embassy_stm32::usart::BufferedUart;
 use embedded_io_async::{Read, Write};
-use crate::consts::TELNET_PORT;
 
 use {defmt_rtt as _, panic_probe as _};
 
@@ -49,7 +49,9 @@ pub async fn console_task(mut uart: BufferedUart<'static>, stack: Stack<'static>
         }
 
         // Basic telnet negotiation: request character mode
-        let _ = socket.write_all(&[255u8, 253u8, 3u8, 255u8, 251u8, 1u8]).await;
+        let _ = socket
+            .write_all(&[255u8, 253u8, 3u8, 255u8, 251u8, 1u8])
+            .await;
 
         match bridge_session(&mut uart, &mut socket).await {
             Ok(()) => info!("console client closed"),

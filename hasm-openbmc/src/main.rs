@@ -25,10 +25,7 @@
 use defmt::*;
 use embassy_executor::Spawner;
 use embassy_stm32::gpio::{Level, Speed};
-#[cfg(not(feature = "performance-test"))]
 use hasm_openbmc::services::console::console_task;
-#[cfg(feature = "performance-test")]
-use hasm_openbmc::services::performance::serial_performance_task;
 use hasm_openbmc::{
     block::{cached_data::CachedData, remote::RemoteBlockDevice},
     config::{get_board_ip, get_host_ip},
@@ -82,10 +79,7 @@ async fn main(spawner: Spawner) {
     info!("UART ready: optional Raspberry Pi RXD -> STM32 PA9 (USART1_TX)");
     info!("UART ready: open tcp://{}:{} before powering on the Raspberry Pi", ip, UART_BAUDRATE);
 
-    #[cfg(not(feature = "performance-test"))]
     unwrap!(spawner.spawn(console_task(uart, stack)));
-    #[cfg(feature = "performance-test")]
-    unwrap!(spawner.spawn(serial_performance_task(uart, stack)));
 
     // Initialize the power-management module.
     // PB3/PB4 emulate the two board-level power buttons. The pins idle high and
